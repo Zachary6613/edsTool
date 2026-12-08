@@ -1,0 +1,25 @@
+# Build outputs
+*.o
+*.a
+*.so
+*.dylib
+*.exe
+eds_dump
+test_eds
+
+# CMake
+build/
+cmake-build-*/
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/
+Makefile.cmake
+
+# Editor / OS
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
