@@ -291,7 +291,186 @@ static void test_errors(void)
 }
 
 /* ------------------------------------------------------------------ */
-static void test_sample_file(const char *path)
+/* Structure dump: prints the parsed struct tree field by field.       */
+/* ------------------------------------------------------------------ */
+static void dump_value(const eds_value_t *v)
+{
+    switch (v->kind) {
+    case EDS_VAL_INT:
+        printf("INT(%lld)", (long long)v->i64);
+        break;
+    case EDS_VAL_UINT:
+        printf("UINT(%llu / 0x%llX)", (unsigned long long)v->u64,
+               (unsigned long long)v->u64);
+        break;
+    case EDS_VAL_FLOAT:
+        printf("FLOAT(%g)", v->f64);
+        break;
+    case EDS_VAL_STRING:
+        printf("STRING(\"%s\")", v->str != NULL ? v->str : "");
+        break;
+    case EDS_VAL_EXPR:
+        printf("EXPR(nodeid=%d, offset=0x%llX)",
+               v->expr_uses_nodeid, (unsigned long long)v->expr_offset);
+        break;
+    default:
+        printf("NONE");
+        break;
+    }
+}
+
+static void dump_entries(const eds_entry_list_t *list, const char *indent)
+{
+    size_t i;
+
+    printf("%sentries[%u]:\n", indent, (unsigned)list->count);
+    for (i = 0; i < list->count; ++i) {
+        const eds_entry_t *e = &list->items[i];
+        printf("%s  [%u] key=\"%s\" raw=\"%s\" parsed=", indent,
+               (unsigned)i, e->key, e->value);
+        dump_value(&e->parsed);
+        printf("\n");
+    }
+}
+
+static void dump_subobject(const eds_subobject_t *s, const char *indent)
+{
+    printf("%ssubobject subindex=%u\n", indent, (unsigned)s->subindex);
+    printf("%s  parameter_name = %s\n", indent,
+           s->parameter_name != NULL ? s->parameter_name : "(null)");
+    printf("%s  object_type    = %d (%s)\n", indent, s->object_type,
+           eds_object_type_name(s->object_type));
+    printf("%s  data_type      = 0x%04X (%s)\n", indent, s->data_type,
+           eds_data_type_name(s->data_type));
+    printf("%s  access_type    = %s\n", indent,
+           eds_access_type_name(s->access_type));
+    printf("%s  default_value  = ", indent);
+    dump_value(&s->default_value);
+    printf("\n");
+    printf("%s  pdo_mapping    = %s", indent,
+           s->has_pdo_mapping ? "" : "(absent) ");
+    if (s->has_pdo_mapping) {
+        printf("%d", s->pdo_mapping);
+    }
+    printf("\n");
+    if (s->has_low_limit) {
+        printf("%s  low_limit      = ", indent);
+        dump_value(&s->low_limit);
+        printf("\n");
+    }
+    if (s->has_high_limit) {
+        printf("%s  high_limit     = ", indent);
+        dump_value(&s->high_limit);
+        printf("\n");
+    }
+    dump_entries(&s->entries, indent);
+}
+
+static void dump_object(const eds_object_t *o)
+{
+    size_t j;
+
+    printf("[%04X] %s\n", (unsigned)o->index,
+           o->parameter_name != NULL ? o->parameter_name : "(null)");
+    printf("  object_type   = %d (%s)\n", o->object_type,
+           eds_object_type_name(o->object_type));
+    printf("  data_type     = 0x%04X (%s)\n", o->data_type,
+           eds_data_type_name(o->data_type));
+    printf("  access_type   = %s\n", eds_access_type_name(o->access_type));
+    printf("  default_value = ");
+    dump_value(&o->default_value);
+    printf("\n");
+    printf("  pdo_mapping   = %s", o->has_pdo_mapping ? "" : "(absent) ");
+    if (o->has_pdo_mapping) {
+        printf("%d", o->pdo_mapping);
+    }
+    printf("\n");
+    printf("  sub_number    = %s", o->has_sub_number ? "" : "(absent) ");
+    if (o->has_sub_number) {
+        printf("%d", o->sub_number);
+    }
+    printf("\n");
+    if (o->has_low_limit) {
+        printf("  low_limit     = ");
+        dump_value(&o->low_limit);
+        printf("\n");
+    }
+    if (o->has_high_limit) {
+        printf("  high_limit    = ");
+        dump_value(&o->high_limit);
+        printf("\n");
+    }
+    dump_entries(&o->entries, "  ");
+    printf("  sub_count     = %u\n", (unsigned)o->sub_count);
+    for (j = 0; j < o->sub_count; ++j) {
+        dump_subobject(&o->subs[j], "    ");
+    }
+    printf("\n");
+}
+
+static void dump_document(const eds_document_t *doc)
+{
+    size_t i;
+
+    printf("\n================ PARSED STRUCTURE ================\n");
+
+    printf("-- file_info --\n");
+    dump_entries(&doc->file_info, "  ");
+    printf("-- device_info --\n");
+    dump_entries(&doc->device_info, "  ");
+    printf("-- dummy_usage --\n");
+    dump_entries(&doc->dummy_usage, "  ");
+    printf("-- comments --\n");
+    dump_entries(&doc->comments, "  ");
+    printf("  comment_line_count = %u\n",
+           (unsigned)doc->comment_line_count);
+    for (i = 0; i < doc->comment_line_count; ++i) {
+        printf("    line[%u] = \"%s\"\n", (unsigned)i,
+               doc->comment_lines[i]);
+    }
+
+    printf("-- mandatory_objects --\n");
+    dump_entries(&doc->mandatory_objects, "  ");
+    printf("  mandatory_count = %u:", (unsigned)doc->mandatory_count);
+    for (i = 0; i < doc->mandatory_count; ++i) {
+        printf(" 0x%04X", (unsigned)doc->mandatory_indices[i]);
+    }
+    printf("\n");
+
+    printf("-- optional_objects --\n");
+    dump_entries(&doc->optional_objects, "  ");
+    printf("  optional_count = %u:", (unsigned)doc->optional_count);
+    for (i = 0; i < doc->optional_count; ++i) {
+        printf(" 0x%04X", (unsigned)doc->optional_indices[i]);
+    }
+    printf("\n");
+
+    printf("-- manufacturer_objects --\n");
+    dump_entries(&doc->manufacturer_objects, "  ");
+    printf("  manufacturer_count = %u:", (unsigned)doc->manufacturer_count);
+    for (i = 0; i < doc->manufacturer_count; ++i) {
+        printf(" 0x%04X", (unsigned)doc->manufacturer_indices[i]);
+    }
+    printf("\n");
+
+    printf("-- objects (object_count = %u) --\n",
+           (unsigned)doc->object_count);
+    for (i = 0; i < doc->object_count; ++i) {
+        dump_object(&doc->objects[i]);
+    }
+
+    printf("-- extra_sections (extra_count = %u) --\n",
+           (unsigned)doc->extra_count);
+    for (i = 0; i < doc->extra_count; ++i) {
+        printf("  [%s]\n", doc->extra_sections[i].name);
+        dump_entries(&doc->extra_sections[i].entries, "    ");
+    }
+
+    printf("================ END OF STRUCTURE ================\n\n");
+}
+
+/* ------------------------------------------------------------------ */
+static void test_sample_file(const char *path, int dump, int json)
 {
     eds_document_t *doc = NULL;
     eds_error_t     err;
@@ -374,12 +553,35 @@ static void test_sample_file(const char *path)
         CHECK_STR(o->default_value.str, "Sanhua-RJM");
     }
 
+    if (dump) {
+        dump_document(doc);
+    }
+    if (json) {
+        eds_dump_json(doc, stdout);
+    }
+
     eds_document_free(doc);
 }
 
 /* ------------------------------------------------------------------ */
 int main(int argc, char **argv)
 {
+    const char *path = "slave_X060P.eds";
+    int         dump = 0;
+    int         json = 0;
+    int         i;
+
+    for (i = 1; i < argc; ++i) {
+        if (strcmp(argv[i], "-d") == 0 || strcmp(argv[i], "--dump") == 0) {
+            dump = 1;
+        } else if (strcmp(argv[i], "-j") == 0 ||
+                   strcmp(argv[i], "--json") == 0) {
+            json = 1;
+        } else {
+            path = argv[i];
+        }
+    }
+
     test_minimal();
     test_record_and_expr();
     test_hex_subindex_and_lists();
@@ -387,11 +589,7 @@ int main(int argc, char **argv)
     test_crlf_and_bom();
     test_errors();
 
-    if (argc > 1) {
-        test_sample_file(argv[1]);
-    } else {
-        test_sample_file("slave_X060P.eds");
-    }
+    test_sample_file(path, dump, json);
 
     printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
